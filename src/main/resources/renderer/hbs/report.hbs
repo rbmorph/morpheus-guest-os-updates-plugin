@@ -1,0 +1,114 @@
+<style nonce="{{nonce}}">
+	.gou-r { font-size: 13px; line-height: 1.45; color: inherit; }
+	.gou-r h3 { font-size: 15px; margin: 18px 0 8px; }
+	.gou-r .gou-r-sub { color: #6b7380; font-size: 12px; }
+	.gou-r .gou-r-kpis { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+	.gou-r .gou-r-kpi { border: 1px solid rgba(128,128,128,.28); border-radius: 8px; padding: 10px 14px; min-width: 140px; }
+	.gou-r .gou-r-kpi b { display: block; font-size: 22px; font-weight: 600; }
+	.gou-r .gou-r-kpi span { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #6b7380; }
+	.gou-r svg.gou-r-bar { display: block; width: 100%; height: 14px; }
+	.gou-r .gou-r-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 0 4px; font-size: 12px; }
+	.gou-r .gou-r-legend svg { vertical-align: -1px; margin-right: 4px; }
+	.gou-r .gou-r-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 8px 28px; }
+	.gou-r .gou-r-grid > div { min-width: 0; }
+	.gou-r table { width: 100%; border-collapse: collapse; }
+	.gou-r th, .gou-r td { text-align: left; padding: 6px 8px; border-bottom: 1px solid rgba(128,128,128,.22); vertical-align: middle; }
+	.gou-r th { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: #6b7380; }
+	.gou-r td.num, .gou-r th.num { text-align: right; font-variant-numeric: tabular-nums; }
+	.gou-r table.gou-r-bd { table-layout: fixed; }
+	.gou-r .gou-r-bd th:nth-child(1) { width: 30%; }
+	.gou-r .gou-r-bd th:nth-child(3) { width: 10%; }
+	.gou-r .gou-r-bd th:nth-child(4) { width: 14%; }
+	.gou-r .gou-r-bd th:nth-child(5) { width: 16%; }
+	.gou-r .gou-r-bd th:nth-child(2) { width: 30%; }
+	.gou-r .gou-r-bd th { white-space: nowrap; }
+	.gou-r .gou-r-bd td:nth-child(1) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.gou-r .gou-r-err { color: #b42323; font-size: 12px; }
+	.gou-r .gou-r-small { font-size: 11.5px; color: #6b7380; }
+</style>
+<div class="gou-r">
+	<div class="gou-r-sub">Generated {{generatedAt}} &middot; {{filters}}</div>
+
+	<div class="gou-r-kpis">
+		<div class="gou-r-kpi"><span>Compliance</span><b>{{stats.compliancePercent}}%</b><span>{{stats.compliant}} of {{stats.total}} servers</span></div>
+		<div class="gou-r-kpi"><span>Updates pending</span><b>{{stats.noncompliant}}</b><span>{{stats.pendingUpdates}} updates</span></div>
+		<div class="gou-r-kpi"><span>Security updates</span><b>{{stats.securityServers}}</b><span>{{stats.securityUpdates}} outstanding</span></div>
+		<div class="gou-r-kpi"><span>Restart required</span><b>{{stats.rebootRequired}}</b><span>servers</span></div>
+		<div class="gou-r-kpi"><span>Last install failed</span><b>{{stats.lastApplyFailed}}</b><span>servers</span></div>
+	</div>
+
+	<h3>Compliance across the environment</h3>
+	<svg class="gou-r-bar" viewBox="0 0 100 14" preserveAspectRatio="none" role="img" aria-label="Servers by compliance state">
+		{{#each overallBar}}<rect x="{{x}}" y="0" width="{{width}}" height="14" rx="1" fill="{{color}}"><title>{{label}}: {{count}}</title></rect>{{/each}}
+	</svg>
+	<div class="gou-r-legend">
+		{{#each legend}}<span><svg width="10" height="10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="{{color}}"/></svg>{{label}} <b>{{count}}</b></span>{{/each}}
+	</div>
+
+	<div class="gou-r-grid">
+		{{#each breakdowns}}
+		<div>
+			<h3>{{title}}</h3>
+			<table class="gou-r-bd">
+				<thead><tr><th>Name</th><th>Compliance</th><th class="num" title="Percent of servers compliant">%</th><th class="num">Servers</th><th class="num" title="Servers with pending security updates">Security</th></tr></thead>
+				<tbody>
+				{{#each rows}}
+					<tr>
+						<td>{{key}}</td>
+						<td><svg class="gou-r-bar" viewBox="0 0 100 14" preserveAspectRatio="none" role="img" aria-label="{{key}} compliance">{{#each segments}}<rect x="{{x}}" y="0" width="{{width}}" height="14" rx="1" fill="{{color}}"><title>{{label}}: {{count}}</title></rect>{{/each}}</svg></td>
+						<td class="num">{{compliancePercent}}%</td>
+						<td class="num">{{total}}</td>
+						<td class="num">{{securityServers}}</td>
+					</tr>
+				{{/each}}
+				</tbody>
+			</table>
+		</div>
+		{{/each}}
+		<div>
+			<h3>Pending security updates per server</h3>
+			<table class="gou-r-bd">
+				<thead><tr><th>Security updates</th><th>Servers</th><th class="num">Count</th></tr></thead>
+				<tbody>
+				{{#each buckets}}
+					<tr>
+						<td>{{label}}</td>
+						<td><svg class="gou-r-bar" viewBox="0 0 100 14" preserveAspectRatio="none" role="img" aria-label="{{label}}: {{servers}} servers"><rect x="0" y="0" width="{{width}}" height="14" rx="1" fill="#257de0"/></svg></td>
+						<td class="num">{{servers}}</td>
+					</tr>
+				{{/each}}
+				</tbody>
+			</table>
+		</div>
+	</div>
+
+	<h3>Servers</h3>
+	<table>
+		<thead>
+			<tr>
+				<th>Server</th><th>OS</th><th>Group</th><th>Status</th><th class="num">Pending</th><th class="num">Security</th>
+				<th>Restart</th><th>Last check</th><th>Last install</th><th>Via</th>
+			</tr>
+		</thead>
+		<tbody>
+		{{#each servers}}
+			<tr>
+				<td><b>{{name}}</b><div class="gou-r-small">{{ip}} {{cloud}}</div></td>
+				<td>{{os}}</td>
+				<td>{{group}}</td>
+				<td><svg width="9" height="9" aria-hidden="true"><circle cx="4.5" cy="4.5" r="4.5" fill="{{color}}"/></svg> {{complianceText}}
+					{{#if error}}<div class="gou-r-err">{{error}}</div>{{/if}}</td>
+				<td class="num">{{pending}}</td>
+				<td class="num">{{security}}</td>
+				<td>{{rebootRequired}}</td>
+				<td>{{lastCheck}}</td>
+				<td>{{lastInstall}}<div class="gou-r-small">{{lastInstallAt}}</div></td>
+				<td>{{connection}}</td>
+			</tr>
+			{{#if securityUpdates}}<tr><td></td><td colspan="9" class="gou-r-small">Security updates: {{securityUpdates}}</td></tr>{{/if}}
+		{{else}}
+			<tr><td colspan="10">No servers match this report's filters.</td></tr>
+		{{/each}}
+		</tbody>
+	</table>
+</div>
