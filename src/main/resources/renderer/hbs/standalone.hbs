@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="{{#if embed}}gou-embed{{/if}}">
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,8 @@
 	<style nonce="{{nonce}}">
 		body { margin: 0; padding: 24px; background: #f4f6f8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
 		@media (prefers-color-scheme: dark) { body { background: #15191e; } }
+		html.gou-embed, html.gou-embed body { background: transparent; padding: 0; overflow: hidden; }
+		html.gou-embed body { padding: 2px 4px 8px; }
 	</style>
 	<style nonce="{{nonce}}">{{{appCss}}}</style>
 </head>

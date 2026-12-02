@@ -57,6 +57,7 @@ class UiSupport {
 			serverId : context?.serverId?.toString() ?: '',
 			serverIds: (context?.serverIds ?: []).join(','),
 			title    : context?.title ?: 'Guest OS Updates',
+			embed    : context?.embed == true,
 			appCss   : resource('ui/gou-app.css'),
 			appJs    : resource('ui/gou-app.js')
 		]

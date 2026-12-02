@@ -13,6 +13,17 @@
 		return;
 	}
 
+	// ------------------------------------------------------------------ host page (embedded mode)
+	// Morpheus pages only run scripts that carry the page's own CSP nonce, and the integration page and tabs load
+	// plugin HTML in a separate request with a different nonce. So inside Morpheus the dashboard runs in a
+	// same-origin iframe; dialogs, toasts and the theme come from the Morpheus page around it.
+	var HOST = (function () {
+		try { if (window.parent && window.parent !== window && window.parent.document && window.frameElement) return window.parent; } catch (e) { }
+		return window;
+	})();
+	var HDOC = HOST.document;
+	var EMBEDDED = HOST !== window;
+
 	// ------------------------------------------------------------------ DOM helpers
 	function el(tag, attrs) {
 		var node = document.createElement(tag);
@@ -116,10 +127,21 @@
 	}
 
 	// ------------------------------------------------------------------ http
+	var csrfCache = null;
+	function csrfFrom(doc) {
+		var t = doc && doc.querySelector('meta[name="_csrf"]');
+		var h = doc && doc.querySelector('meta[name="_csrf_header"]');
+		return t ? { token: t.getAttribute('content'), header: h ? h.getAttribute('content') : 'X-CSRF-TOKEN' } : null;
+	}
+	/** Morpheus' CSRF token: from this page, the Morpheus page around the iframe, or (standalone) a Morpheus page. */
 	function csrf() {
-		var t = document.querySelector('meta[name="_csrf"]');
-		var h = document.querySelector('meta[name="_csrf_header"]');
-		return { token: t ? t.getAttribute('content') : null, header: h ? h.getAttribute('content') : 'X-CSRF-TOKEN' };
+		var found = csrfFrom(document) || csrfFrom(HDOC);
+		if (found) return Promise.resolve(found);
+		if (csrfCache) return Promise.resolve(csrfCache);
+		return fetch('/admin/integrations', { credentials: 'same-origin' }).then(function (r) { return r.text(); }).then(function (html) {
+			csrfCache = csrfFrom(new DOMParser().parseFromString(html, 'text/html')) || { token: null, header: 'X-CSRF-TOKEN' };
+			return csrfCache;
+		}, function () { return { token: null, header: 'X-CSRF-TOKEN' }; });
 	}
 	function request(url, opts) {
 		return fetch(url, Object.assign({ credentials: 'same-origin', headers: { Accept: 'application/json' } }, opts || {}))
@@ -145,27 +167,29 @@
 		return request(this.base + path + q);
 	};
 	Api.prototype.post = function (path, payload) {
-		var c = csrf();
-		var form = new URLSearchParams();
-		form.set('payload', JSON.stringify(payload || {}));
-		if (c.token) form.set('_csrf', c.token);
-		var headers = { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' };
-		if (c.token) headers[c.header] = c.token;
-		return request(this.base + path, { method: 'POST', headers: headers, body: form.toString() });
+		var base = this.base;
+		return csrf().then(function (c) {
+			var form = new URLSearchParams();
+			form.set('payload', JSON.stringify(payload || {}));
+			if (c.token) form.set('_csrf', c.token);
+			var headers = { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' };
+			if (c.token) headers[c.header] = c.token;
+			return request(base + path, { method: 'POST', headers: headers, body: form.toString() });
+		});
 	};
 
 	// ------------------------------------------------------------------ toasts & modals
 	function isDarkTheme() {
 		try {
-			var bg = getComputedStyle(document.body).backgroundColor;
+			var bg = HOST.getComputedStyle(HDOC.body).backgroundColor;
 			var m = bg.match(/\d+/g);
 			if (!m || (m.length === 4 && Number(m[3]) === 0)) return false;
 			return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 110;
 		} catch (e) { return false; }
 	}
 	function toast(msg, kind) {
-		var host = document.querySelector('.gou-toasts');
-		if (!host) { host = el('div', { class: 'gou-toasts' }); document.body.appendChild(host); }
+		var host = HDOC.querySelector('.gou-toasts');
+		if (!host) { host = el('div', { class: 'gou-toasts' }); HDOC.body.appendChild(host); }
 		var t = el('div', { class: 'gou-toast' + (kind ? ' gou-toast-' + kind : ''), text: msg });
 		host.appendChild(t);
 		setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, kind === 'bad' ? 9000 : 5000);
@@ -173,7 +197,12 @@
 	function modal(title, body, buttons, opts) {
 		opts = opts || {};
 		var wrap = el('div', { class: 'gou-modal-wrap' + (isDarkTheme() ? ' gou-dark' : '') });
-		var close = function () { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); document.removeEventListener('keydown', onKey); if (opts.onClose) opts.onClose(); };
+		var close = function () {
+			if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+			HDOC.removeEventListener('keydown', onKey);
+			if (HDOC !== document) document.removeEventListener('keydown', onKey);
+			if (opts.onClose) opts.onClose();
+		};
 		var onKey = function (e) { if (e.key === 'Escape') close(); };
 		var foot = el('div', { class: 'gou-modal-foot' });
 		(buttons || [{ label: 'Close' }]).forEach(function (b) {
@@ -192,8 +221,10 @@
 			foot);
 		wrap.appendChild(dialog);
 		wrap.addEventListener('mousedown', function (e) { if (e.target === wrap) close(); });
-		document.addEventListener('keydown', onKey);
-		document.body.appendChild(wrap);
+		// Keyboard focus may still be inside the iframe when the dialog opens on the host page: listen in both.
+		HDOC.addEventListener('keydown', onKey);
+		if (HDOC !== document) document.addEventListener('keydown', onKey);
+		HDOC.body.appendChild(wrap);
 		return { close: close, body: dialog.querySelector('.gou-modal-body') };
 	}
 
@@ -246,7 +277,7 @@
 		clearTimeout(this.timer);
 		this.timer = setTimeout(function () {
 			if (!self.alive()) return;
-			if (document.querySelector('.gou-modal-wrap')) { self.schedule(busy); return; }
+			if (HDOC.querySelector('.gou-modal-wrap')) { self.schedule(busy); return; }
 			(self.mode === 'server' ? self.loadServer(true) : self.load(true)).catch(function () { self.schedule(busy); });
 		}, busy ? 12000 : 60000);
 	};
@@ -934,9 +965,9 @@
 		};
 	}
 	function pageSurface(dark) {
-		var node = document.body;
+		var node = HDOC.body;
 		try {
-			var bg = getComputedStyle(node).backgroundColor;
+			var bg = HOST.getComputedStyle(node).backgroundColor;
 			if (bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(bg)) return bg;
 		} catch (e) { }
 		return dark ? '#191919' : '#ffffff';
@@ -1266,6 +1297,34 @@
 	};
 
 	// ------------------------------------------------------------------ bootstrap
+	function setupEmbedding() {
+		if (!EMBEDDED) return;
+		try {
+			// Dialogs and toasts are attached to the Morpheus page, so it needs the plugin styles once.
+			if (!HDOC.getElementById('gou-host-styles')) {
+				var css = Array.prototype.map.call(document.querySelectorAll('style'), function (st) { return st.textContent; })
+					.filter(function (t) { return t.indexOf('.gou-app') >= 0; }).join('\n');
+				var style = HDOC.createElement('style');
+				style.id = 'gou-host-styles';
+				style.textContent = css;
+				HDOC.head.appendChild(style);
+			}
+			var hs = HOST.getComputedStyle(HDOC.body);
+			document.body.style.color = hs.color;
+			document.body.style.fontFamily = hs.fontFamily;
+			document.documentElement.classList.toggle('gou-dark', isDarkTheme());
+		} catch (e) { }
+		var frame = window.frameElement;
+		// Measure the body, not the document: the document is never shorter than the iframe itself.
+		var fit = function () {
+			var h = Math.ceil(document.body.getBoundingClientRect().height);
+			if (frame && h > 0 && Math.abs(frame.offsetHeight - h) > 1) frame.style.height = h + 'px';
+		};
+		if (window.ResizeObserver) new ResizeObserver(fit).observe(document.body);
+		setInterval(fit, 1000);
+		fit();
+	}
+
 	function mountAll() {
 		var nodes = document.querySelectorAll('.gou-app:not([data-gou-mounted])');
 		Array.prototype.forEach.call(nodes, function (node) {
@@ -1275,6 +1334,7 @@
 	}
 
 	window.GuestOsUpdates = { version: VERSION, mountAll: mountAll, App: App, _describeSchedule: describeSchedule };
-	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountAll);
-	else mountAll();
+	var start = function () { setupEmbedding(); mountAll(); };
+	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+	else start();
 })();

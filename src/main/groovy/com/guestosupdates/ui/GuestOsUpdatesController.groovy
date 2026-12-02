@@ -94,7 +94,15 @@ class GuestOsUpdatesController implements PluginController {
 		if(!UiSupport.canRead(model.user)) {
 			return HTMLResponse.error('You do not have permission to view Guest OS Updates.', 403)
 		}
-		return ui.renderApp(null, 'dashboard', [title: 'Guest OS Updates'], UiSupport.canWrite(model.user), true)
+		Map params = params(model)
+		String mode = params.mode in ['server', 'instance'] ? params.mode as String : 'dashboard'
+		Map context = [
+			title    : 'Guest OS Updates',
+			serverId : mode == 'server' ? ids(params.serverId).find() : null,
+			serverIds: mode == 'instance' ? ids(params.serverIds) : [],
+			embed    : truthy(params.embed)
+		]
+		return ui.renderApp(null, mode, context, UiSupport.canWrite(model.user), true)
 	}
 
 	// ====================================================================== read APIs
