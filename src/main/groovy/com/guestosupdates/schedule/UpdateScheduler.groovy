@@ -53,7 +53,27 @@ class UpdateScheduler {
 		ses?.shutdownNow()
 	}
 
+	/**
+	 * False when Morpheus did not keep this plugin instance: its registration failed after initialize() ran, or a
+	 * newer upload replaced it. Morpheus never calls onDestroy() in the first case, so without this check the
+	 * scheduler thread would keep running orphaned until Morpheus restarts.
+	 */
+	boolean stillRegistered() {
+		def manager = engine.plugin?.pluginManager
+		if(manager == null) {
+			return true // not loaded by a PluginManager (e.g. unit tests)
+		}
+		Collection loaded = manager.plugins
+		return loaded == null || loaded.any { it.is(engine.plugin) }
+	}
+
 	private void safeTick() {
+		if(!stillRegistered()) {
+			log.warn('Guest OS Updates: this plugin instance is not registered with Morpheus (failed upload or replaced by a newer version); stopping its scheduler')
+			stop()
+			engine.shutdown()
+			return
+		}
 		String lockId = null
 		try {
 			try {
