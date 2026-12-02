@@ -86,8 +86,8 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # The release asset is a zip named exactly like the tag (v1.2.0 -> v1.2.0.zip)
-      # containing the plugin jar, also named like the tag (v1.2.0.jar).
+      # The release asset is a zip named <repo>-<tag> (e.g. morpheus-guest-os-updates-plugin-v1.2.0.zip)
+      # containing the plugin jar with the same name (morpheus-guest-os-updates-plugin-v1.2.0.jar).
       - name: Package the release
         id: pkg
         run: |
@@ -97,11 +97,12 @@ jobs:
             echo "::error::Expected $expected but built $jar"
             exit 1
           fi
+          name="${GITHUB_REPOSITORY#*/}-${GITHUB_REF_NAME}"
           mkdir -p release
-          cp "$jar" "release/${GITHUB_REF_NAME}.jar"
-          (cd release && zip -q -j "${GITHUB_REF_NAME}.zip" "${GITHUB_REF_NAME}.jar")
-          unzip -l "release/${GITHUB_REF_NAME}.zip"
-          echo "zip=release/${GITHUB_REF_NAME}.zip" >> "$GITHUB_OUTPUT"
+          cp "$jar" "release/${name}.jar"
+          (cd release && zip -q -j "${name}.zip" "${name}.jar")
+          unzip -l "release/${name}.zip"
+          echo "zip=release/${name}.zip" >> "$GITHUB_OUTPUT"
 
       - uses: softprops/action-gh-release@v2
         with:
