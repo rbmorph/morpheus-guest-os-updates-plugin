@@ -1,0 +1,101 @@
+name: Build plugin
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*', '[0-9]*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Caches Gradle downloads and checks the wrapper jar is genuine.
+      - uses: gradle/actions/setup-gradle@v4
+
+      # On a tag (v1.2.0 or 1.2.0) the jar takes the tag's version; otherwise build.gradle's default.
+      - name: Test and build jar
+        run: |
+          chmod +x gradlew
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            ./gradlew test shadowJar --no-daemon -PpluginVersion="${GITHUB_REF_NAME#v}"
+          else
+            ./gradlew test shadowJar --no-daemon
+          fi
+
+      - name: Publish test report
+        if: always()
+        run: |
+          if [ -d build/test-results/test ]; then
+            total=$(grep -ho 'tests="[0-9]*"' build/test-results/test/*.xml | grep -o '[0-9]*' | paste -sd+ | bc)
+            failed=$(grep -ho 'failures="[0-9]*"' build/test-results/test/*.xml | grep -o '[0-9]*' | paste -sd+ | bc)
+            echo "### Unit tests: ${total:-0} run, ${failed:-0} failed" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check the jar
+        id: jar
+        run: |
+          jar=$(ls build/libs/guest-os-updates-*.jar | grep -v -- '-plain.jar')
+          echo "Built $jar"
+          # Manifest lines wrap at 72 characters; join them back up before checking.
+          unzip -p "$jar" META-INF/MANIFEST.MF | tr -d '\r' | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n //g' | tee manifest.txt
+          grep -q '^Plugin-Class: com.guestosupdates.GuestOsUpdatesPlugin' manifest.txt
+          grep -q '^Morpheus-Code: guest-os-updates' manifest.txt
+          for f in renderer/hbs/app.hbs renderer/hbs/report.hbs ui/gou-app.js scripts/linux/apply.sh scripts/windows/apply.ps1 \
+                   com/guestosupdates/GuestOsUpdatesPlugin.class; do
+            unzip -l "$jar" | grep -q " $f\$" || { echo "::error::$f missing from jar"; exit 1; }
+          done
+          # Guest bash scripts must keep LF line endings.
+          if unzip -p "$jar" scripts/linux/common.sh | grep -q $'\r'; then
+            echo "::error::scripts/linux/common.sh has CRLF line endings"; exit 1
+          fi
+          # The Morpheus API and Groovy are supplied by the appliance and must not be bundled.
+          if unzip -l "$jar" | grep -qE ' (com/morpheusdata/|groovy/lang/)'; then
+            echo "::error::Morpheus API or Groovy classes were bundled into the plugin jar"; exit 1
+          fi
+          version=$(grep '^Plugin-Version:' manifest.txt | cut -d' ' -f2 | tr -d '\r')
+          echo "path=$jar" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guest-os-updates-${{ steps.jar.outputs.version }}
+          path: ${{ steps.jar.outputs.path }}
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Check the jar matches the tag
+        run: |
+          jar=$(ls dist/*.jar)
+          expected="dist/guest-os-updates-${GITHUB_REF_NAME#v}.jar"
+          if [ "$jar" != "$expected" ]; then
+            echo "::error::Expected $expected but built $jar"
+            exit 1
+          fi
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.jar
+          generate_release_notes: true

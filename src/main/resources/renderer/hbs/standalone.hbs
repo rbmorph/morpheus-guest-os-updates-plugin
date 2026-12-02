@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{title}}</title>
+	<style nonce="{{nonce}}">
+		body { margin: 0; padding: 24px; background: #f4f6f8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+		@media (prefers-color-scheme: dark) { body { background: #15191e; } }
+	</style>
+	<style nonce="{{nonce}}">{{{appCss}}}</style>
+</head>
+<body>
+	<div class="gou-app gou-standalone" id="gou-{{uid}}"
+		data-mode="{{mode}}"
+		data-base="{{basePath}}"
+		data-can-write="{{canWrite}}"
+		data-server-id="{{serverId}}"
+		data-server-ids="{{serverIds}}"
+		data-title="{{title}}">
+		<div class="gou-loading">Loading Guest OS Updates&hellip;</div>
+	</div>
+	<script nonce="{{nonce}}">{{{appJs}}}</script>
+</body>
+</html>

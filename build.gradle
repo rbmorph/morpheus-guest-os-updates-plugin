@@ -1,0 +1,98 @@
+buildscript {
+	repositories {
+		mavenLocal()
+		mavenCentral()
+		maven { url "https://plugins.gradle.org/m2/" }
+	}
+	dependencies {
+		classpath "com.github.johnrengelman:shadow:8.1.1"
+		classpath "com.bertramlabs.plugins:asset-pipeline-gradle:$assetPipelineVersion"
+	}
+}
+
+apply plugin: 'java'
+apply plugin: 'groovy'
+apply plugin: 'idea'
+apply plugin: 'com.github.johnrengelman.shadow'
+apply plugin: 'asset-pipeline'
+
+group = 'com.guestosupdates'
+// Release builds pass -PpluginVersion from the git tag (v1.2.0 -> 1.2.0); this is the default for other builds.
+version = findProperty('pluginVersion') ?: '1.0.0'
+
+java {
+	sourceCompatibility = JavaVersion.toVersion('11')
+	targetCompatibility = JavaVersion.toVersion('11')
+}
+
+repositories {
+	mavenLocal()
+	mavenCentral()
+}
+
+configurations {
+	provided
+}
+
+dependencies {
+	// Supplied by the Morpheus appliance at runtime - never bundled into the plugin jar.
+	provided "com.morpheusdata:morpheus-plugin-api:$morpheusApiVersion"
+	provided "org.codehaus.groovy:groovy-all:$groovyVersion"
+	provided "org.slf4j:slf4j-api:$slf4jVersion"
+
+	testImplementation "com.morpheusdata:morpheus-plugin-api:$morpheusApiVersion"
+	testImplementation "org.codehaus.groovy:groovy-all:$groovyVersion"
+	testImplementation platform("org.spockframework:spock-bom:$spockVersion")
+	testImplementation "org.spockframework:spock-core"
+	testRuntimeOnly "org.slf4j:slf4j-simple:$slf4jVersion"
+}
+
+sourceSets {
+	main {
+		compileClasspath += configurations.provided
+	}
+}
+
+jar {
+	manifest {
+		attributes(
+			'Plugin-Class': 'com.guestosupdates.GuestOsUpdatesPlugin',
+			'Plugin-Version': archiveVersion.get(),
+			'Morpheus-Name': 'Guest OS Updates',
+			'Morpheus-Organization': 'rbmorph',
+			'Morpheus-Code': 'guest-os-updates',
+			'Morpheus-Description': 'Patch compliance, update groups and scheduled OS updates for Linux and Windows guests. Uses the Morpheus agent with SSH / WinRM fallback.',
+			'Morpheus-Logo': 'assets/guest-os-updates.svg',
+			'Morpheus-Logo-Dark': 'assets/guest-os-updates-dark.svg',
+			'Morpheus-Labels': 'Plugin, Patching, Updates, Compliance, Linux, Windows',
+			'Morpheus-Repo': 'https://github.com/rbmorph/morpheus-guest-os-updates-plugin',
+			'Morpheus-Min-Appliance-Version': "$minApplianceVersion"
+		)
+	}
+}
+
+jar {
+	// The plain jar is an intermediate; the plugin to upload is the shadow jar below.
+	archiveClassifier.set('plain')
+}
+
+shadowJar {
+	// Only plugin classes and resources: the API, Groovy and slf4j are "provided".
+	configurations = [project.configurations.runtimeClasspath]
+	archiveBaseName.set('guest-os-updates')
+	archiveClassifier.set('')
+}
+
+assets {
+	packagePlugin = false // keep false for Morpheus plugins
+}
+
+test {
+	useJUnitPlatform()
+	testLogging {
+		exceptionFormat = 'full'
+		events 'failed'
+	}
+}
+
+tasks.assemble.dependsOn tasks.shadowJar
