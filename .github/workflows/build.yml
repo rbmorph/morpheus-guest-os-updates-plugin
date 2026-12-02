@@ -86,7 +86,10 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Check the jar matches the tag
+      # The release asset is a zip named exactly like the tag (v1.2.0 -> v1.2.0.zip)
+      # containing the plugin jar, also named like the tag (v1.2.0.jar).
+      - name: Package the release
+        id: pkg
         run: |
           jar=$(ls dist/*.jar)
           expected="dist/guest-os-updates-${GITHUB_REF_NAME#v}.jar"
@@ -94,8 +97,13 @@ jobs:
             echo "::error::Expected $expected but built $jar"
             exit 1
           fi
+          mkdir -p release
+          cp "$jar" "release/${GITHUB_REF_NAME}.jar"
+          (cd release && zip -q -j "${GITHUB_REF_NAME}.zip" "${GITHUB_REF_NAME}.jar")
+          unzip -l "release/${GITHUB_REF_NAME}.zip"
+          echo "zip=release/${GITHUB_REF_NAME}.zip" >> "$GITHUB_OUTPUT"
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.jar
+          files: ${{ steps.pkg.outputs.zip }}
           generate_release_notes: true

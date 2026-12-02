@@ -50,11 +50,11 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-The tag's version (without the `v`) is stamped into the jar and its manifest, and the workflow creates a GitHub Release with `guest-os-updates-1.0.0.jar` attached and generated release notes.
+The tag's version (without the `v`) is stamped into the jar and its manifest, and the workflow creates a GitHub Release with generated release notes and one asset named after the tag: `v1.0.0.zip`, which contains the plugin jar `v1.0.0.jar`. Unzip it and upload the jar to Morpheus.
 
 ## Install
 
-1. **Administration › Integrations › Plugins › Add**, upload `guest-os-updates-<version>.jar` (from a GitHub Release or `build/libs`).
+1. **Administration › Integrations › Plugins › Add**, upload the plugin jar (`<tag>.jar` from the GitHub Release zip, or `guest-os-updates-<version>.jar` from `build/libs`).
 2. **Administration › Roles › (role) › Permissions**: set **Guest OS Updates** to **Read** (view only) or **Full** (check, install, manage groups). Every API call checks this permission, including for administrators.
 3. (Optional) **Plugins › Guest OS Updates › Settings** – see below.
 4. **Administration › Integrations › + Add › Guest OS Updates** to get the dashboard. The first automatic checks start about 90 seconds after the plugin loads.
