@@ -148,3 +148,4 @@ POST bodies are form-encoded with a JSON `payload` field.
 - **Windows `schtasks /Create: Access is denied`** – the WinRM user is not a local administrator.
 - Guest-side logs: Linux `/var/lib/guest-os-updates/jobs/<id>.log`, Windows `C:\ProgramData\GuestOsUpdates\jobs\<id>.log`.
 - Appliance log: search `Guest OS Updates` in `/var/log/morpheus/morpheus-ui/current`.
+h
