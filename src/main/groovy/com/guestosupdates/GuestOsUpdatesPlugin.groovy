@@ -52,6 +52,11 @@ class GuestOsUpdatesPlugin extends Plugin {
 		SnapshotService snapshots = new SnapshotService(store, view)
 		scheduler = new UpdateScheduler(engine, snapshots)
 		UiSupport ui = new UiSupport(this, morpheus)
+		// Give the plugin its own Handlebars renderer. Without one, Morpheus tries to add this plugin's
+		// templates to its shared renderer when the plugin has a controller, and on Morpheus 9.1.x that
+		// fails with UnsupportedOperationException in DynamicTemplateLoader.addTemplateLoader, so the
+		// upload is rejected ("Failed to parse plugin").
+		this.setRenderer(ui.getRenderer())
 
 		this.registerProviders(
 			new GuestOsUpdatesIntegrationProvider(this, morpheus, ui),
