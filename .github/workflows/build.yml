@@ -52,7 +52,7 @@ jobs:
           unzip -p "$jar" META-INF/MANIFEST.MF | tr -d '\r' | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n //g' | tee manifest.txt
           grep -q '^Plugin-Class: com.guestosupdates.GuestOsUpdatesPlugin' manifest.txt
           grep -q '^Morpheus-Code: guest-os-updates' manifest.txt
-          for f in renderer/hbs/app.hbs renderer/hbs/report.hbs ui/gou-app.js scripts/linux/apply.sh scripts/windows/apply.ps1 \
+          for f in renderer/hbs/app.hbs renderer/hbs/report.hbs renderer/hbs/nav.hbs ui/gou-app.js ui/gou-nav.js scripts/linux/apply.sh scripts/windows/apply.ps1 \
                    com/guestosupdates/GuestOsUpdatesPlugin.class; do
             unzip -l "$jar" | grep -q " $f\$" || { echo "::error::$f missing from jar"; exit 1; }
           done

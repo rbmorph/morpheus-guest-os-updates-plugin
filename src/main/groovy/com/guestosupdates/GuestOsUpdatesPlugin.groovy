@@ -8,6 +8,7 @@ import com.guestosupdates.store.UpdateStore
 import com.guestosupdates.ui.GuestOsUpdatesController
 import com.guestosupdates.ui.GuestOsUpdatesInstanceTabProvider
 import com.guestosupdates.ui.GuestOsUpdatesIntegrationProvider
+import com.guestosupdates.ui.GuestOsUpdatesNavProvider
 import com.guestosupdates.ui.GuestOsUpdatesReportProvider
 import com.guestosupdates.ui.GuestOsUpdatesServerTabProvider
 import com.guestosupdates.ui.UiSupport
@@ -62,7 +63,9 @@ class GuestOsUpdatesPlugin extends Plugin {
 			new GuestOsUpdatesIntegrationProvider(this, morpheus, ui),
 			new GuestOsUpdatesServerTabProvider(this, morpheus, ui),
 			new GuestOsUpdatesInstanceTabProvider(this, morpheus, ui),
-			new GuestOsUpdatesReportProvider(this, morpheus, ui, view)
+			new GuestOsUpdatesReportProvider(this, morpheus, ui, view),
+			// "OS Updates" link in the Operations menu (setting: Show In Operations Menu).
+			new GuestOsUpdatesNavProvider(this, morpheus, ui)
 		)
 		this.controllers.add(new GuestOsUpdatesController(this, morpheus, ui, engine, scheduler, view, snapshots))
 

@@ -16,7 +16,8 @@ Patch compliance and OS update management for Linux and Windows guests in Morphe
 
 | Location | What you get |
 |---|---|
-| **Administration › Integrations › + Add › Guest OS Updates** | Add the integration once per tenant; opening it shows the full dashboard (Servers, Update Groups, History). |
+| **Operations › OS Updates** | The full dashboard (Servers, Insights, Update Groups, History) inside the normal Morpheus page. Shown to every user whose role has the **Guest OS Updates** permission, in every tenant; each tenant only sees its own servers, groups and history. No access to Integrations is needed. |
+| **Administration › Integrations › + Add › Guest OS Updates** | Optional. The same dashboard on an integration page, for administrators who prefer it there. |
 | **Infrastructure › Compute › (host / VM) › OS Updates tab** | Pending updates for that server, install / check buttons, last install details and history. |
 | **Provisioning › Instances › (instance) › OS Updates tab** | The servers behind the instance with their compliance and actions. |
 | **Operations › Reports › Guest OS Patch Compliance** | Point-in-time compliance report for the tenant: totals, breakdown charts and a row per server. |
@@ -57,12 +58,22 @@ The tag's version (without the `v`) is stamped into the jar and its manifest, an
 1. **Administration › Integrations › Plugins › Add**, upload the plugin jar (`morpheus-guest-os-updates-plugin-<tag>.jar` from the GitHub Release zip, or `guest-os-updates-<version>.jar` from `build/libs`).
 2. **Administration › Roles › (role) › Permissions**: set **Guest OS Updates** to **Read** (view only) or **Full** (check, install, manage groups). Every API call checks this permission, including for administrators.
 3. (Optional) **Plugins › Guest OS Updates › Settings** – see below.
-4. **Administration › Integrations › + Add › Guest OS Updates** to get the dashboard. The first automatic checks start about 90 seconds after the plugin loads.
+4. Open **Operations › OS Updates**. The first automatic checks start about 90 seconds after the plugin loads.
+
+### The Operations menu link
+
+Morpheus has no plugin API for main-menu items, so the plugin adds **OS Updates** to the Operations menu itself: a small script, rendered on each page only for users with the Guest OS Updates permission, inserts the link next to **Reports** (in the Operations bar and in the Operations hover menu). The link opens the Operations landing page with `#guest-os-updates`, and the dashboard replaces that page's content.
+
+- **Who sees it:** users whose role has Guest OS Updates set to **Read** or **Full**, in any tenant. Read users can view; Full users can also check, install and manage update groups. To give a tenant's users access, set the permission on the tenant's roles (tenant roles can only grant what the master tenant allows).
+- **Users without Operations access:** the link sits in the Operations menu, so a user who cannot see Operations will not see it. They can still use `https://<appliance>/plugin/guest-os-updates/dashboard`.
+- **If a Morpheus upgrade changes the menu**, the link may stop appearing; nothing else is affected and the dashboard stays reachable at the URL above (and on the integration page).
+- **To turn the link off**, untick **Show In Operations Menu** in the plugin settings. It disappears on the next page load (settings are cached for up to a minute).
 
 ## Settings
 
 | Setting | Default | Notes |
 |---|---|---|
+| Show In Operations Menu | on | Adds **Operations › OS Updates** for users with the Guest OS Updates permission. |
 | Default Check Interval (hours) | 24 | 0 disables automatic checks. Groups can override. |
 | Only Check Servers In Update Groups | off | Skip automatic checks for servers outside any group. |
 | Compliance Counts Security Updates Only | off | Otherwise any pending update makes a server non-compliant. |
@@ -117,10 +128,11 @@ src/main/groovy/com/guestosupdates/
   schedule/ScheduleCalculator.groovy  maintenance-window maths
   schedule/UpdateScheduler.groovy     minute tick
   store/UpdateStore.groovy        persistence
-  ui/                             controller (JSON API), tabs, integration page, compliance report
+  ui/                             controller (JSON API), tabs, Operations menu link, integration page, compliance report
 src/main/resources/
   scripts/linux/*.sh, scripts/windows/*.ps1   guest-side jobs
   ui/gou-app.js, ui/gou-app.css               browser app (no external assets)
+  ui/gou-nav.js                               Operations menu link
   renderer/hbs/*.hbs                          templates
 ```
 
@@ -148,3 +160,4 @@ POST bodies are form-encoded with a JSON `payload` field.
 - **Windows `schtasks /Create: Access is denied`** – the WinRM user is not a local administrator.
 - Guest-side logs: Linux `/var/lib/guest-os-updates/jobs/<id>.log`, Windows `C:\ProgramData\GuestOsUpdates\jobs\<id>.log`.
 - Appliance log: search `Guest OS Updates` in `/var/log/morpheus/morpheus-ui/current`.
+- **No OS Updates link under Operations** – check that the user's role has the Guest OS Updates permission and that *Show In Operations Menu* is ticked, then reload the page. In the browser console, `[guest-os-updates] menu link not added` means the Morpheus menu markup changed; use `/plugin/guest-os-updates/dashboard` meanwhile.

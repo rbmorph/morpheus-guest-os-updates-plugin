@@ -28,7 +28,7 @@ class GuestOsUpdatesPluginSpec extends Specification {
 		then:
 		!plugin.controllers.isEmpty()
 		plugin.hasCustomRender()
-		plugin.pluginProviders.size() == 4
+		plugin.pluginProviders.size() == 5
 
 		cleanup:
 		plugin.onDestroy()

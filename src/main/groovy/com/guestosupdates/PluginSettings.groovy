@@ -16,6 +16,8 @@ class PluginSettings {
 	static List<OptionType> optionTypes() {
 		int order = 0
 		List<OptionType> opts = []
+		opts << checkbox('operationsMenu', 'Show In Operations Menu', 'on', order++,
+			'Adds "OS Updates" to the Operations menu for users whose role has the Guest OS Updates permission. Untick to remove the menu link.')
 		opts << number('scanIntervalHours', 'Default Check Interval (hours)', '24', order++,
 			'How often each server is checked for updates. Update groups can override this. 0 disables automatic checks.')
 		opts << checkbox('scanGroupedOnly', 'Only Check Servers In Update Groups', 'off', order++,
@@ -50,6 +52,7 @@ class PluginSettings {
 
 	// ------------------------------------------------------------------ typed accessors
 
+	boolean operationsMenu = true
 	int scanIntervalHours = 24
 	boolean scanGroupedOnly = false
 	boolean complianceSecurityOnly = false
@@ -74,6 +77,7 @@ class PluginSettings {
 		if(!m) {
 			return s
 		}
+		s.operationsMenu = boolVal(m.operationsMenu, true)
 		s.scanIntervalHours = intVal(m.scanIntervalHours, 24, 0, 24 * 90)
 		s.scanGroupedOnly = boolVal(m.scanGroupedOnly, false)
 		s.complianceSecurityOnly = boolVal(m.complianceSecurityOnly, false)
