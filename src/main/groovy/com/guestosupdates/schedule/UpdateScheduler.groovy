@@ -148,8 +148,10 @@ class UpdateScheduler {
 	Map startGroupRun(Map group, String trigger, String userName, Long windowEnd) {
 		Long accountId = group.accountId as Long
 		Map policy = (group.policy ?: [:]) as Map
-		List<Long> ids = ((group.serverIds ?: []) as List).collect { it as Long }
-		List<ComputeServer> members = ids ? engine.servers.list(accountId).findAll { ids.contains(it.id) } : []
+		List<ComputeServer> tenantServers = engine.servers.list(accountId)
+		Map membership = engine.membership.resolve(accountId, store.listGroups(accountId), tenantServers)
+		List<Long> ids = ((membership.members as Map)[group.id as String] ?: []) as List<Long>
+		List<ComputeServer> members = ids ? tenantServers.findAll { ids.contains(it.id) } : []
 		List<ComputeServer> targets = members.findAll { ServerDirectory.poweredOn(it) }
 		Map run = engine.startRun(accountId, targets,
 			[securityOnly: policy.securityOnly == true, reboot: policy.reboot ?: 'ifRequired', excludes: policy.excludes],
@@ -173,10 +175,8 @@ class UpdateScheduler {
 
 	private void queueDueScans(List<Map> groups, PluginSettings s, Instant now) {
 		long nowMs = now.toEpochMilli()
-		Map<Long, Map> groupByServer = [:]
-		groups.each { Map g -> ((g.serverIds ?: []) as List).each { groupByServer[(it as Long)] = g } }
-
 		List<ComputeServer> all = engine.servers.list(null)
+		Map<Long, Map> groupByServer = engine.membership.resolve(null, groups, all).byServer as Map<Long, Map>
 		Map<Long, Map<Long, Map>> statusCache = [:]
 		long busyLimit = (s.applyTimeoutMinutes + s.rebootTimeoutMinutes + 2L * s.scanTimeoutMinutes) * 60_000L
 		List<Map> due = []

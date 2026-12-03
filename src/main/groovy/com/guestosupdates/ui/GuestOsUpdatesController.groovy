@@ -2,6 +2,7 @@ package com.guestosupdates.ui
 
 import com.guestosupdates.PluginSettings
 import com.guestosupdates.engine.ComplianceView
+import com.guestosupdates.engine.GroupMembership
 import com.guestosupdates.engine.ServerDirectory
 import com.guestosupdates.engine.SnapshotService
 import com.guestosupdates.engine.UpdateEngine
@@ -120,7 +121,8 @@ class GuestOsUpdatesController implements PluginController {
 			List<Map> groups = built.groups as List<Map>
 
 			Map<Long, Map> rowById = rows.collectEntries { [(it.id): it] }
-			List<Map> groupRows = only ? [] : groups.collect { Map g -> groupRow(g, rowById) }
+			Map membership = built.membership as Map
+			List<Map> groupRows = only ? [] : groups.collect { Map g -> groupRow(g, rowById, membership) }
 			Map insights = only ? null : [
 				byOs           : ComplianceView.breakdown(rows) { it.osFamily as String },
 				byCloud        : ComplianceView.breakdown(rows) { (it.cloud ?: 'No cloud') as String },
@@ -161,11 +163,15 @@ class GuestOsUpdatesController implements PluginController {
 			}
 			PluginSettings s = engine.settings()
 			Map status = store.getStatus(accountId, server.id) ?: [:]
-			Map group = store.listGroups(accountId).find { ((it.serverIds ?: []) as List).collect { it as Long }.contains(server.id) }
+			Map membership = engine.membership.resolve(accountId, store.listGroups(accountId), engine.servers.list(accountId))
+			Map group = (membership.byServer as Map<Long, Map>)[server.id]
 			[
 				success : true,
 				canWrite: UiSupport.canWrite(user),
-				server  : view.serverRow(server, status, group, s, System.currentTimeMillis()),
+				server  : view.serverRow(server, status, group, s, System.currentTimeMillis()) + [
+					labels  : (membership.labelsByServer as Map)[server.id] ?: [],
+					groupVia: group ? (membership.via as Map)[group.id as String]?.get(server.id) : null
+				],
 				packages: status.packages ?: [],
 				packagesTruncated: status.packagesTruncated == true,
 				warnings: status.warnings ?: [],
@@ -201,12 +207,18 @@ class GuestOsUpdatesController implements PluginController {
 
 	def availableServers(ViewModel<Map> model) {
 		guardRead(model) { User user, Map params ->
-			Map<Long, Map> groupByServer = [:]
-			store.listGroups(user.account.id).each { Map g -> ((g.serverIds ?: []) as List).each { groupByServer[(it as Long)] = g } }
-			List<Map> rows = engine.servers.list(user.account.id).collect { ComputeServer s ->
-				ServerDirectory.summary(s) + [groupId: groupByServer[s.id]?.id, groupName: groupByServer[s.id]?.name]
+			Long accountId = user.account.id
+			List<ComputeServer> servers = engine.servers.list(accountId)
+			Map membership = engine.membership.resolve(accountId, store.listGroups(accountId), servers)
+			Map<Long, Map> groupByServer = membership.byServer as Map<Long, Map>
+			Map via = membership.via as Map
+			List<Map> rows = servers.collect { ComputeServer s ->
+				Map g = groupByServer[s.id]
+				ServerDirectory.summary(s) + [groupId: g?.id, groupName: g?.name, groupCreatedAt: g?.createdAt,
+				                              groupVia: g ? via[g.id as String]?.get(s.id) : null,
+				                              labels: (membership.labelsByServer as Map)[s.id] ?: []]
 			}.sort { (it.name ?: '').toString().toLowerCase() }
-			[success: true, servers: rows]
+			[success: true, servers: rows, labels: membership.knownLabels ?: []]
 		}
 	}
 
@@ -272,6 +284,8 @@ class GuestOsUpdatesController implements PluginController {
 			}
 			Set<Long> allowed = engine.servers.list(accountId).collect { it.id } as Set
 			List<Long> members = ids(input.serverIds).findAll { allowed.contains(it) }.unique()
+			List<String> labels = GroupMembership.cleanLabels(input.labels)
+			String labelMatch = input.labelMatch == 'all' ? 'all' : 'any'
 
 			Map validation = [:]
 			Map schedule = cleanSchedule((input.schedule ?: [:]) as Map, validation)
@@ -297,6 +311,8 @@ class GuestOsUpdatesController implements PluginController {
 					g.name = name
 					g.description = input.description?.toString()?.take(500)
 					g.serverIds = members
+					g.labels = labels
+					g.labelMatch = labelMatch
 					// A changed schedule may legitimately need to fire again today.
 					if(g.schedule != schedule) {
 						g.lastRunKey = null
@@ -309,7 +325,7 @@ class GuestOsUpdatesController implements PluginController {
 				}
 			} else {
 				saved = store.saveGroup(accountId, [name: name, description: input.description?.toString()?.take(500), serverIds: members,
-				                                     schedule: schedule, policy: policy])
+				                                     labels: labels, labelMatch: labelMatch, schedule: schedule, policy: policy])
 			}
 			[success: true, group: saved, moved: moved]
 		}
@@ -328,7 +344,7 @@ class GuestOsUpdatesController implements PluginController {
 			if(group == null) {
 				return error(404, 'Group not found')
 			}
-			if(!group.serverIds) {
+			if(!groupMembers(user.account.id, group)) {
 				return error(400, 'The group has no servers')
 			}
 			group.accountId = user.account.id
@@ -343,7 +359,7 @@ class GuestOsUpdatesController implements PluginController {
 			if(group == null) {
 				return error(404, 'Group not found')
 			}
-			List<ComputeServer> targets = resolveServers(user, ((group.serverIds ?: []) as List).collect { it as Long })
+			List<ComputeServer> targets = resolveServers(user, groupMembers(user.account.id, group))
 			int queued = targets.count { engine.queueScan(it, 'manual', user.username) } as int
 			[success: true, queued: queued, msg: "Checking ${queued} server(s) in ${group.name}".toString()]
 		}
@@ -351,9 +367,20 @@ class GuestOsUpdatesController implements PluginController {
 
 	// ====================================================================== shaping
 
-	private Map groupRow(Map g, Map<Long, Map> rowById) {
-		List<Long> memberIds = ((g.serverIds ?: []) as List).collect { it as Long }
+	private List<Long> groupMembers(Long accountId, Map group) {
+		Map membership = engine.membership.resolve(accountId, store.listGroups(accountId), engine.servers.list(accountId))
+		((membership.members as Map)[group.id as String] ?: []) as List<Long>
+	}
+
+	private Map groupRow(Map g, Map<Long, Map> rowById, Map membership) {
+		String gid = g.id as String
+		List<Long> memberIds = (((membership?.members as Map)?.get(gid)) ?: []) as List<Long>
+		Map<Long, String> via = (((membership?.via as Map)?.get(gid)) ?: [:]) as Map<Long, String>
+		Map<Long, String> conflicts = (((membership?.conflicts as Map)?.get(gid)) ?: [:]) as Map<Long, String>
 		List<Map> members = memberIds.collect { rowById[it] }.findAll { it != null }
+		// Manually added servers that are no longer managed / eligible.
+		Set<Long> live = rowById.keySet()
+		int missing = ((g.serverIds ?: []) as List).count { !live.contains(it as Long) } as int
 		Map lastRun = g.lastRunId ? (engine.runs.get(g.lastRunId as String) ?: null) : null
 		String lastRunStatus = lastRun?.status
 		if(lastRunStatus == null && g.lastRunId) {
@@ -366,9 +393,20 @@ class GuestOsUpdatesController implements PluginController {
 			id            : g.id,
 			name          : g.name,
 			description   : g.description,
-			serverIds     : memberIds,
-			memberCount   : memberIds.size(),
-			missingCount  : memberIds.size() - members.size(),
+			serverIds     : ((g.serverIds ?: []) as List).collect { it as Long },
+			labels        : GroupMembership.labelsOf(g),
+			labelMatch    : g.labelMatch == 'all' ? 'all' : 'any',
+			memberIds     : memberIds,
+			memberCount   : members.size(),
+			manualCount   : members.count { via[it.id as Long] == 'manual' },
+			labelCount    : members.count { via[it.id as Long] == 'label' },
+			missingCount  : missing,
+			members       : members.collect { Map r ->
+				[id: r.id, name: r.name, compliance: r.compliance, pendingCount: r.pendingCount, securityCount: r.securityCount,
+				 rebootRequired: r.rebootRequired, via: via[r.id as Long], labels: r.labels ?: [], lastApply: r.lastApply?.outcome]
+			}.sort { (it.name ?: '').toString().toLowerCase() },
+			conflicts     : conflicts.collect { Long sid, String owner -> [id: sid, name: rowById[sid]?.name, group: owner] }
+				.findAll { it.name }.sort { it.name.toString().toLowerCase() },
 			compliantCount: members.count { it.compliance == 'compliant' },
 			noncompliantCount: members.count { it.compliance == 'noncompliant' },
 			securityCount : members.sum { (it.securityCount ?: 0) as int } ?: 0,

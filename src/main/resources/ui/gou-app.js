@@ -391,7 +391,7 @@
 	App.prototype.filteredServers = function () {
 		var st = this.state, q = st.q.trim().toLowerCase();
 		var rows = (this.data.servers || []).filter(function (s) {
-			if (q && [s.name, s.ip, s.osName, s.groupName, s.cloud].join(' ').toLowerCase().indexOf(q) < 0) return false;
+			if (q && [s.name, s.ip, s.osName, s.groupName, s.cloud].concat(s.labels || []).join(' ').toLowerCase().indexOf(q) < 0) return false;
 			if (st.os && s.osType !== st.os) return false;
 			if (st.group === '_none' && s.groupId) return false;
 			if (st.group && st.group !== '_none' && s.groupId !== st.group) return false;
@@ -624,7 +624,8 @@
 			el('div', null,
 				el('div', { class: 'gou-actions' }, s.activity ? activityBadge(s.activity) : badge(COMPLIANCE, s.compliance),
 					s.rebootRequired ? el('span', { class: 'gou-badge gou-info', text: 'Restart required' }) : null,
-					s.groupName ? el('span', { class: 'gou-chip', text: 'Group: ' + s.groupName }) : null),
+					s.groupName ? el('span', { class: 'gou-chip', text: 'Group: ' + s.groupName + (s.groupVia === 'label' ? ' (by label)' : '') }) : null,
+					(s.labels || []).map(function (l) { return el('span', { class: 'gou-chip gou-chip-label', text: l }); })),
 				el('div', { class: 'gou-subtitle', text: 'Last checked ' + relTime(s.lastScanAt) + (s.method ? ' via ' + s.method : '') })),
 			actions));
 
@@ -747,7 +748,7 @@
 		}
 		var grid = el('div', { class: 'gou-groups' });
 		groups.forEach(function (g) {
-			var total = g.memberCount - g.missingCount;
+			var total = g.memberCount;
 			var meter = el('div', { class: 'gou-meter' });
 			if (total) {
 				var gc = chartColors();
@@ -760,19 +761,22 @@
 					el('div', null, el('div', { class: 'gou-group-name', text: g.name }), g.description ? el('div', { class: 'gou-sub', text: g.description }) : null),
 					g.windowOpen ? el('span', { class: 'gou-badge gou-info', text: 'Window open' }) : (g.lastRunStatus ? badge(OUTCOME, g.lastRunStatus) : null)),
 				el('div', { class: 'gou-group-stats' },
-					el('div', null, el('b', { text: g.memberCount }), 'servers'),
+					el('div', null, el('b', { text: g.memberCount }), g.labels && g.labels.length ? 'servers (' + g.labelCount + ' by label)' : 'servers'),
 					el('div', null, el('b', { text: total ? Math.round(100 * g.compliantCount / total) + '%' : '-' }), 'compliant'),
 					el('div', null, el('b', { class: g.securityCount ? 'gou-sec' : '', text: g.securityCount }), 'security updates'),
 					el('div', null, el('b', { class: g.failedCount ? 'gou-sec' : '', text: g.failedCount }), 'failed installs')),
 				meter,
 				kv([
+					g.labels && g.labels.length ? ['Labels', el('span', { class: 'gou-label-list' },
+						g.labels.map(function (l) { return el('span', { class: 'gou-chip', text: l }); }).concat(g.labels.length > 1 ? [el('span', { class: 'gou-sub', text: g.labelMatch === 'all' ? 'all required' : 'any' })] : []))] : null,
 					['Schedule', describeSchedule(g.schedule)],
 					['Next run', g.nextRun ? dateTime(g.nextRun) + ' (' + relTime(g.nextRun) + ')' : '-'],
 					['Last run', g.lastRunAt ? el('button', { class: 'gou-link', type: 'button', text: dateTime(g.lastRunAt), onclick: function () { if (g.lastRunId) self.showRun(g.lastRunId); } }) : '-'],
 					['Policy', (p.securityOnly ? 'Security only' : 'All updates') + ' · ' + (REBOOT[p.reboot] || REBOOT.ifRequired) + (p.batchSize ? ' · batches of ' + p.batchSize : '') + (p.haltOnFailure ? ' · halt on failure' : '')],
 					['Checks', g.schedule && g.schedule.scanIntervalHours !== null && g.schedule.scanIntervalHours !== undefined ? (g.schedule.scanIntervalHours ? 'Every ' + plural(g.schedule.scanIntervalHours, 'hour') : 'Off') : 'Default interval'],
 					p.excludes ? ['Excluded', p.excludes] : null,
-					g.missingCount ? ['Missing', plural(g.missingCount, 'server') + ' no longer managed'] : null]),
+					g.missingCount ? ['Missing', plural(g.missingCount, 'manually added server') + ' no longer managed'] : null]),
+				self.groupMembers(g),
 				el('div', { class: 'gou-group-actions' },
 					el('button', { class: 'gou-btn gou-btn-sm', type: 'button', onclick: function () { self.state.group = g.id; self.state.status = ''; self.switchTab('servers'); } }, 'View servers'),
 					self.canWrite ? el('button', { class: 'gou-btn gou-btn-sm', type: 'button', onclick: function () { self.editGroup(g); } }, 'Edit') : null,
@@ -783,6 +787,38 @@
 		});
 		wrap.appendChild(grid);
 		return wrap;
+	};
+
+	// The servers currently in a group, including the ones matched by label.
+	App.prototype.groupMembers = function (g) {
+		var self = this, LIMIT = 8;
+		var members = g.members || [], conflicts = g.conflicts || [];
+		this.state.openGroups = this.state.openGroups || {};
+		var open = !!this.state.openGroups[g.id];
+		var box = el('div', { class: 'gou-members' });
+		var head = el('div', { class: 'gou-members-head' }, el('span', { text: 'Servers in this group' }));
+		box.appendChild(head);
+		if (!members.length) {
+			box.appendChild(el('div', { class: 'gou-help', text: g.labels && g.labels.length ? 'No servers have ' + (g.labelMatch === 'all' && g.labels.length > 1 ? 'all of these labels' : (g.labels.length > 1 ? 'any of these labels' : 'this label')) + ' yet.' : 'No servers yet. Edit the group to add servers or labels.' }));
+		}
+		var list = el('div', { class: 'gou-member-list' });
+		(open ? members : members.slice(0, LIMIT)).forEach(function (m) {
+			list.appendChild(el('div', { class: 'gou-member' },
+				el('button', { class: 'gou-link gou-name', type: 'button', text: m.name, title: 'Show details', onclick: function () { if (self.showServer) self.showServer(m.id); } }),
+				el('span', { class: 'gou-member-via', text: m.via === 'label' ? 'label' : 'manual', title: m.via === 'label' ? 'Matched by label: ' + (m.labels || []).join(', ') : 'Added manually' }),
+				m.securityCount ? el('span', { class: 'gou-sec gou-sub', text: m.securityCount + ' security' }) : null,
+				badge(COMPLIANCE, m.compliance)));
+		});
+		if (members.length) box.appendChild(list);
+		if (members.length > LIMIT) {
+			box.appendChild(el('button', { class: 'gou-link', type: 'button', text: open ? 'Show fewer' : 'Show all ' + members.length, onclick: function () { self.state.openGroups[g.id] = !open; self.render(); } }));
+		}
+		if (conflicts.length) {
+			box.appendChild(el('div', { class: 'gou-help', title: conflicts.map(function (c) { return c.name + ' → ' + c.group; }).join('\n'),
+				text: plural(conflicts.length, 'other server') + ' with ' + (g.labels.length > 1 ? 'these labels' : 'this label') + ' already ' + (conflicts.length === 1 ? 'belongs' : 'belong') + ' to another group (' +
+					conflicts.slice(0, 3).map(function (c) { return c.name + ' in ' + c.group; }).join(', ') + (conflicts.length > 3 ? ', …' : '') + ').' }));
+		}
+		return box;
 	};
 
 	App.prototype.groupAction = function (g, action) {
@@ -816,7 +852,7 @@
 		var self = this;
 		var isNew = !g;
 		g = g || { schedule: { applyEnabled: false, frequency: 'weekly', daysOfWeek: ['SUN'], weekOfMonth: '2', offsetDays: 0, time: '02:00', windowMinutes: 240,
-			timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'), scanIntervalHours: null }, policy: { reboot: 'ifRequired', securityOnly: false, haltOnFailure: true, batchSize: 5 }, serverIds: [] };
+			timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'), scanIntervalHours: null }, policy: { reboot: 'ifRequired', securityOnly: false, haltOnFailure: true, batchSize: 5 }, serverIds: [], labels: [], labelMatch: 'any' };
 		var sch = Object.assign({}, g.schedule || {});
 		var pol = Object.assign({}, g.policy || {});
 		var members = {};
@@ -824,6 +860,83 @@
 
 		var name = el('input', { class: 'gou-input', type: 'text', value: g.name || '', maxlength: '100', placeholder: 'e.g. Web tier - Production' });
 		var desc = el('input', { class: 'gou-input', type: 'text', value: g.description || '', maxlength: '500', placeholder: 'Optional' });
+
+		// labels
+		var labels = (g.labels || []).slice();
+		var knownLabels = [];
+		var labelMatch = select([['any', 'Any of these labels'], ['all', 'All of these labels']], g.labelMatch === 'all' ? 'all' : 'any');
+		var listId = 'gou-labels-' + Math.random().toString(36).slice(2, 8);
+		var labelList = el('datalist', { id: listId });
+		var labelInput = el('input', { class: 'gou-tag-input', type: 'text', list: listId, maxlength: '100', placeholder: 'Type a label and press Enter', 'aria-label': 'Add label' });
+		var labelBox = el('div', { class: 'gou-tags' });
+		var labelPreview = el('div', { class: 'gou-label-preview' });
+		function lower(v) { return String(v || '').trim().toLowerCase(); }
+		function addLabel(v) {
+			String(v || '').split(',').forEach(function (part) {
+				var t = part.trim();
+				if (t && t.length <= 100 && labels.length < 20 && !labels.some(function (x) { return lower(x) === lower(t); })) labels.push(t);
+			});
+			labelInput.value = '';
+			drawLabels();
+		}
+		function drawLabels() {
+			Array.prototype.slice.call(labelBox.querySelectorAll('.gou-tag')).forEach(function (n) { n.parentNode.removeChild(n); });
+			labels.forEach(function (t, i) {
+				var x = el('button', { class: 'gou-tag-x', type: 'button', 'aria-label': 'Remove label ' + t, text: '×', onclick: function () { labels.splice(i, 1); drawLabels(); } });
+				labelBox.insertBefore(el('span', { class: 'gou-tag', title: t }, el('span', { text: t }), x), labelInput);
+			});
+			drawLabelPreview();
+		}
+		labelInput.addEventListener('keydown', function (e) {
+			if (e.key === 'Enter' || e.key === ',' || e.key === 'Tab') {
+				if (labelInput.value.trim()) { e.preventDefault(); addLabel(labelInput.value); }
+			} else if (e.key === 'Backspace' && !labelInput.value && labels.length) {
+				labels.pop(); drawLabels();
+			}
+		});
+		labelInput.addEventListener('change', function () { if (labelInput.value.trim() && knownLabels.some(function (k) { return lower(k) === lower(labelInput.value); })) addLabel(labelInput.value); });
+		labelInput.addEventListener('blur', function () { if (labelInput.value.trim()) addLabel(labelInput.value); });
+		labelBox.addEventListener('click', function (e) { if (e.target === labelBox) labelInput.focus(); });
+		labelBox.appendChild(labelInput);
+		labelMatch.addEventListener('change', drawLabelPreview);
+		// Mirrors the server rules: manual picks win, then the oldest label group.
+		function labelStatus(s) {
+			var want = labels.map(lower), have = (s.labels || []).map(lower);
+			if (!want.length || !have.length) return null;
+			var hit = labelMatch.value === 'all' ? want.every(function (w) { return have.indexOf(w) >= 0; }) : want.some(function (w) { return have.indexOf(w) >= 0; });
+			if (!hit) return null;
+			if (members[s.id]) return { ok: true, note: 'also picked manually' };
+			if (s.groupId && s.groupId !== g.id) {
+				var older = !isNew && s.groupVia === 'label' && (s.groupCreatedAt || 0) > (g.createdAt || 0);
+				if (s.groupVia === 'manual' || !older) return { ok: false, note: 'stays in ' + s.groupName + (s.groupVia === 'manual' ? ' (added there manually)' : ' (older group with a matching label)') };
+				return { ok: true, note: 'moves from ' + s.groupName };
+			}
+			return { ok: true };
+		}
+		function drawLabelPreview() {
+			clear(labelPreview);
+			if (!labels.length) { labelPreview.appendChild(el('div', { class: 'gou-help', text: 'No labels: only the servers picked below are in the group.' })); return; }
+			if (!allServers.length) { labelPreview.appendChild(el('div', { class: 'gou-help', text: 'Loading servers…' })); return; }
+			var hits = [];
+			allServers.forEach(function (s) { var r = labelStatus(s); if (r) hits.push({ s: s, r: r }); });
+			var inc = hits.filter(function (h) { return h.r.ok; });
+			labelPreview.appendChild(el('div', { class: 'gou-label-preview-head' },
+				el('b', { text: plural(inc.length, 'server') }), ' currently ' + (inc.length === 1 ? 'matches' : 'match') + ' these labels' +
+				(hits.length > inc.length ? ' (' + (hits.length - inc.length) + ' more already ' + (hits.length - inc.length === 1 ? 'belongs' : 'belong') + ' to another group)' : '') + '.'));
+			if (!hits.length) {
+				labelPreview.appendChild(el('div', { class: 'gou-help', text: 'Servers are matched by their instance labels or their own labels. New matches join the group automatically.' }));
+				return;
+			}
+			var list = el('div', { class: 'gou-picker gou-picker-sm' });
+			hits.forEach(function (h) {
+				list.appendChild(el('div', { class: 'gou-picker-row' + (h.r.ok ? '' : ' gou-muted') },
+					el('span', { class: 'gou-name', text: h.s.name }),
+					el('span', { class: 'gou-sub', text: [h.s.platform, h.s.ip].filter(Boolean).join(' · ') }),
+					el('span', { class: 'gou-label-list' }, (h.s.labels || []).map(function (l) { return el('span', { class: 'gou-chip', text: l }); })),
+					h.r.note ? el('span', { class: 'gou-sub', text: '(' + h.r.note + ')' }) : null));
+			});
+			labelPreview.appendChild(list);
+		}
 
 		// members
 		var memberFilter = el('input', { class: 'gou-input', type: 'search', placeholder: 'Filter servers…' });
@@ -833,27 +946,35 @@
 		function drawPicker() {
 			clear(picker);
 			var q = memberFilter.value.trim().toLowerCase();
-			var shown = allServers.filter(function (s) { return !q || [s.name, s.ip, s.platform, s.groupName].join(' ').toLowerCase().indexOf(q) >= 0; });
+			var shown = allServers.filter(function (s) { return !q || [s.name, s.ip, s.platform, s.groupName].concat(s.labels || []).join(' ').toLowerCase().indexOf(q) >= 0; });
 			if (!shown.length) picker.appendChild(el('div', { class: 'gou-empty', text: 'No servers match.' }));
 			shown.forEach(function (s) {
 				var cb = el('input', { type: 'checkbox', checked: !!members[s.id] });
 				var other = s.groupId && s.groupId !== g.id ? el('span', { class: 'gou-sub', text: '(in ' + s.groupName + ' – will move)' }) : null;
+				var tags = (s.labels || []).length ? el('span', { class: 'gou-label-list' }, s.labels.map(function (l) { return el('span', { class: 'gou-chip', text: l }); })) : null;
 				var row = el('label', { class: 'gou-picker-row' }, cb, el('span', { class: 'gou-name', text: s.name }),
-					el('span', { class: 'gou-sub', text: [s.platform, s.ip].filter(Boolean).join(' · ') }), other);
-				cb.addEventListener('change', function () { members[s.id] = cb.checked; countMembers(); });
+					el('span', { class: 'gou-sub', text: [s.platform, s.ip].filter(Boolean).join(' · ') }), tags, other);
+				cb.addEventListener('change', function () { members[s.id] = cb.checked; countMembers(); drawLabelPreview(); });
 				picker.appendChild(row);
 			});
 		}
 		function countMembers() { memberCount.textContent = Object.keys(members).filter(function (k) { return members[k]; }).length; }
 		memberFilter.addEventListener('input', drawPicker);
 		countMembers();
-		this.api.get('/api/servers').then(function (r) { allServers = r.servers || []; drawPicker(); }, function (e) { clear(picker).appendChild(el('div', { class: 'gou-alert gou-alert-bad', text: e.message })); });
+		this.api.get('/api/servers').then(function (r) {
+			allServers = r.servers || [];
+			knownLabels = r.labels || [];
+			clear(labelList);
+			knownLabels.forEach(function (l) { labelList.appendChild(el('option', { value: l })); });
+			drawPicker(); drawLabelPreview();
+		}, function (e) { clear(picker).appendChild(el('div', { class: 'gou-alert gou-alert-bad', text: e.message })); });
+		drawLabels();
 		var selectAll = el('button', { class: 'gou-link', type: 'button', text: 'Select shown', onclick: function () {
 			var q = memberFilter.value.trim().toLowerCase();
-			allServers.forEach(function (s) { if (!q || [s.name, s.ip, s.platform, s.groupName].join(' ').toLowerCase().indexOf(q) >= 0) members[s.id] = true; });
-			drawPicker(); countMembers();
+			allServers.forEach(function (s) { if (!q || [s.name, s.ip, s.platform, s.groupName].concat(s.labels || []).join(' ').toLowerCase().indexOf(q) >= 0) members[s.id] = true; });
+			drawPicker(); countMembers(); drawLabelPreview();
 		} });
-		var clearAll = el('button', { class: 'gou-link', type: 'button', text: 'Clear', onclick: function () { members = {}; drawPicker(); countMembers(); } });
+		var clearAll = el('button', { class: 'gou-link', type: 'button', text: 'Clear', onclick: function () { members = {}; drawPicker(); countMembers(); drawLabelPreview(); } });
 
 		// checks
 		var interval = el('input', { class: 'gou-input', type: 'number', min: '0', max: '2160', placeholder: 'Default (' + ((this.data.settings || {}).scanIntervalHours || 24) + ')',
@@ -916,9 +1037,13 @@
 
 		var body = el('div', { class: 'gou-form' },
 			el('div', { class: 'gou-form-cols' }, formRow('Name', name), formRow('Description', desc)),
-			el('fieldset', { class: 'gou-fieldset' }, el('legend', null, 'Servers ', memberCount),
+			el('fieldset', { class: 'gou-fieldset' }, el('legend', { text: 'Morpheus labels' }),
+				el('div', { class: 'gou-help', text: 'Include every server whose instance (or the server itself) has these labels. Servers labelled later join automatically.' }),
+				el('div', { class: 'gou-form-cols gou-label-cols' }, formRow('Labels', el('div', null, labelBox, labelList)), formRow('Match', labelMatch)),
+				labelPreview),
+			el('fieldset', { class: 'gou-fieldset' }, el('legend', null, 'Servers picked manually ', memberCount),
 				el('div', { class: 'gou-toolbar' }, memberFilter, el('span', { class: 'gou-spacer' }), selectAll, clearAll),
-				picker, el('div', { class: 'gou-help', text: 'A server can belong to one update group. Selecting a server that is in another group moves it here.' })),
+				picker, el('div', { class: 'gou-help', text: 'Use labels, manual picks or both. A server belongs to one update group: a manual pick moves it here from any other group, and a server matched only by labels goes to the oldest matching group.' })),
 			el('fieldset', { class: 'gou-fieldset' }, el('legend', { text: 'Update checks' }),
 				formRow('Check interval (hours)', interval, 'Leave blank for the plugin default. 0 turns automatic checks off for this group.')),
 			el('fieldset', { class: 'gou-fieldset' }, el('legend', { text: 'Install schedule' }),
@@ -937,6 +1062,7 @@
 					group: {
 						id: g.id || null, name: name.value, description: desc.value,
 						serverIds: Object.keys(members).filter(function (k) { return members[k]; }).map(Number),
+						labels: labels.concat(labelInput.value.trim() ? [labelInput.value.trim()] : []), labelMatch: labelMatch.value,
 						schedule: current(),
 						policy: { securityOnly: secOnly.input.checked, reboot: reboot.value, excludes: excludes.value, batchSize: batch.value || null, haltOnFailure: halt.input.checked }
 					}

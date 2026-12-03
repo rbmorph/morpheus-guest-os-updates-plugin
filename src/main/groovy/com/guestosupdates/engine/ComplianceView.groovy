@@ -28,22 +28,29 @@ class ComplianceView {
 
 	/**
 	 * @param only restrict to these server ids (null = every eligible server of the tenant)
-	 * @return [rows: List<Map>, groups: List<Map> (raw group docs), settings: PluginSettings]
+	 * @return [rows: List<Map>, groups: List<Map> (raw group docs), settings: PluginSettings,
+	 *          membership: see GroupMembership.resolve]
 	 */
 	Map build(Long accountId, Collection<Long> only = null) {
 		PluginSettings s = engine.settings()
-		List<ComputeServer> all = engine.servers.list(accountId)
-		if(only) {
-			all = all.findAll { only.contains(it.id) }
-		}
+		List<ComputeServer> everyone = engine.servers.list(accountId)
+		List<ComputeServer> all = only ? everyone.findAll { only.contains(it.id) } : everyone
 		Map<Long, Map> statuses = engine.store.listStatuses(accountId)
 		List<Map> groups = engine.store.listGroups(accountId)
-		Map<Long, Map> groupByServer = [:]
-		groups.each { Map g -> ((g.serverIds ?: []) as List).each { groupByServer[(it as Long)] = g } }
+		// Membership is resolved over every server so label matches and "one group per server" agree everywhere.
+		Map membership = engine.membership.resolve(accountId, groups, everyone)
+		Map<Long, Map> groupByServer = membership.byServer as Map<Long, Map>
+		Map<Long, List<String>> labels = membership.labelsByServer as Map<Long, List<String>>
 		long now = System.currentTimeMillis()
-		List<Map> rows = all.collect { ComputeServer server -> serverRow(server, statuses[server.id], groupByServer[server.id], s, now) }
+		List<Map> rows = all.collect { ComputeServer server ->
+			Map g = groupByServer[server.id]
+			serverRow(server, statuses[server.id], g, s, now) + [
+				labels  : labels[server.id] ?: [],
+				groupVia: g ? (membership.via as Map)[g.id as String]?.get(server.id) : null
+			]
+		}
 		rows.sort { (it.name ?: '').toString().toLowerCase() }
-		return [rows: rows, groups: groups, settings: s]
+		return [rows: rows, groups: groups, settings: s, membership: membership]
 	}
 
 	Map serverRow(ComputeServer server, Map status, Map group, PluginSettings s, long now) {

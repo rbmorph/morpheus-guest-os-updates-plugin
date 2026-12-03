@@ -10,6 +10,7 @@ Patch compliance and OS update management for Linux and Windows guests in Morphe
 - **One-click installs** – install all updates, security updates only, or hand-picked packages / KBs, with a restart policy (never / if required / always) and exclusions (`kernel*`, `docker-ce`, `KB5034441`, …).
 - **Failure reporting** – every install records outcome (succeeded / partially failed / failed), the failing packages or KBs with their HRESULT, error lines and the tail of the package manager log. Failures also raise a Morpheus alarm on the server.
 - **Scheduled checks** – a global check interval (default 24 h) with per-group overrides.
+- **Label-based update groups** – build a group from Morpheus labels instead of (or as well as) picking servers. Every server whose instance, or the server itself, has the labels is in the group, including instances labelled later. The group card lists the servers it currently contains.
 - **Update groups with maintenance windows** – put servers in a group and give it a schedule: weekly (e.g. every Sunday 02:00) or monthly (e.g. *second Tuesday + 3 days* at 02:00 America/New_York), a window length, rolling batch size and "halt on failure".
 
 ## Where it shows up in Morpheus
@@ -86,6 +87,17 @@ Morpheus has no plugin API for main-menu items, so the plugin adds **OS Updates*
 | Raise Alarms On Failure | on | Alarm after failed installs, or two failed checks in a row. |
 | History Entries To Keep | 500 | Per tenant. |
 | Fallback SSH / WinRM credentials | blank | Only used for fallback connections; blank = the server's stored credentials. |
+
+## Update groups and labels
+
+A group's servers come from two places, and you can use either or both:
+
+- **Morpheus labels** – type one or more labels and choose *Any of these labels* or *All of these labels*. A server matches when its instance has the labels (Provisioning › Instances › Labels) or the server itself does (Infrastructure › Compute). Matching ignores upper/lower case and is re-evaluated whenever the dashboard loads, a check is due or a maintenance window opens, so newly labelled instances join automatically and unlabelled ones drop out. While editing, the dialog previews which servers match right now.
+- **Servers picked manually** – tick servers in the list.
+
+A server belongs to one group at a time. A manual pick always wins (picking a server moves it out of any other group). A server matched only by labels goes to the **oldest** group whose labels match; other matching groups show it as "already belongs to another group".
+
+The group card shows every server currently in the group, whether it came in by label or manually, and its compliance. The Servers tab, CSV export, Insights and the compliance report all use the same membership. Labels are read from Morpheus at most once a minute per tenant.
 
 ## How it works
 

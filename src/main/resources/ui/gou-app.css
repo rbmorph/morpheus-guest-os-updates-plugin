@@ -129,14 +129,17 @@ details.gou-details > summary { cursor: pointer; color: var(--gou-accent); margi
 .gou-group-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
 
 /* modal */
-.gou-modal-wrap { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: flex-start; justify-content: center; padding: 5vh 16px;
+.gou-modal-wrap { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: flex-start; justify-content: center; padding: 16px;
 	background: rgba(10, 14, 20, 0.5); overflow: auto; }
 .gou-modal { background: var(--gou-modal-bg, #fff); color: var(--gou-modal-fg, #1d2229); border-radius: 10px; width: min(760px, 100%);
-	box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; max-height: 90vh; }
+	box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; max-height: calc(100vh - 32px); margin: auto 0; }
 .gou-modal.gou-wide { width: min(1080px, 100%); }
+/* Head and footer keep their size; only the body scrolls (min-height: 0 lets the flex child shrink, so
+   nothing spills out of the dialog on short or zoomed-in windows). */
+.gou-modal-head, .gou-modal-foot { flex-shrink: 0; }
 .gou-modal-head { padding: 14px 18px; border-bottom: 1px solid var(--gou-border); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .gou-modal-head h3 { margin: 0; font-size: 16px; }
-.gou-modal-body { padding: 16px 18px; overflow: auto; }
+.gou-modal-body { padding: 16px 18px; overflow: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
 .gou-modal-foot { padding: 12px 18px; border-top: 1px solid var(--gou-border); display: flex; justify-content: flex-end; gap: 8px; }
 .gou-x { background: none; border: 0; font-size: 22px; line-height: 1; cursor: pointer; color: inherit; opacity: 0.6; }
 .gou-x:hover { opacity: 1; }
@@ -199,3 +202,26 @@ svg.gou-chart rect:focus-visible { outline: 2px solid rgba(31, 122, 224, 0.6); }
 	border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15); max-width: 260px; }
 .gou-tip strong { display: block; font-size: 13px; }
 .gou-tip.gou-dark { background: #252b33; color: #e6e9ed; border-color: rgba(255, 255, 255, 0.1); }
+
+/* labels */
+.gou-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 32px; padding: 3px 6px; border: 1px solid var(--gou-border); border-radius: 6px; background: var(--gou-bg, transparent); cursor: text; }
+.gou-tags:focus-within { border-color: #257de0; box-shadow: 0 0 0 2px rgba(37, 125, 224, .18); }
+.gou-tag { display: inline-flex; align-items: center; gap: 2px; max-width: 220px; padding: 1px 2px 1px 8px; border-radius: 4px; background: var(--gou-soft); font-size: 12px; }
+.gou-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gou-tag-x { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; opacity: .6; }
+.gou-tag-x:hover, .gou-tag-x:focus { opacity: 1; }
+.gou-tag-input { flex: 1; min-width: 160px; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; padding: 3px 2px; }
+.gou-label-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); align-items: start; }
+.gou-label-preview { margin-top: 8px; }
+.gou-label-preview-head { font-size: 12.5px; margin-bottom: 6px; }
+.gou-picker-sm { max-height: 180px; }
+.gou-picker-row.gou-muted { opacity: .55; cursor: default; }
+.gou-label-list { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.gou-chip-label { border: 1px solid var(--gou-border); background: transparent; }
+.gou-members { border-top: 1px solid var(--gou-border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.gou-members-head { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+.gou-member-list { display: flex; flex-direction: column; }
+.gou-member { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 12.5px; border-bottom: 1px dashed var(--gou-border); }
+.gou-member:last-child { border-bottom: 0; }
+.gou-member .gou-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.gou-member-via { font-size: 10.5px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--gou-border); opacity: .8; }

@@ -33,6 +33,7 @@ class UpdateEngine {
 	final RemoteExecutor executor
 	final ServerDirectory servers
 	final AlarmService alarms
+	final GroupMembership membership
 
 	/** serverId -> [type, phase, startedAt, runId] for work running on this appliance node. */
 	final Map<Long, Map> active = new ConcurrentHashMap<>()
@@ -50,6 +51,7 @@ class UpdateEngine {
 		this.executor = new RemoteExecutor(morpheus)
 		this.servers = new ServerDirectory(morpheus)
 		this.alarms = new AlarmService(morpheus)
+		this.membership = new GroupMembership(morpheus)
 		int size = settings().maxParallel
 		this.serverPool = new ThreadPoolExecutor(size, size, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(), threads('gou-server'))
 		this.serverPool.allowCoreThreadTimeOut(true)
