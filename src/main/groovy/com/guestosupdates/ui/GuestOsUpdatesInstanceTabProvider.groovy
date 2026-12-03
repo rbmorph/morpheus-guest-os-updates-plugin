@@ -36,14 +36,24 @@ class GuestOsUpdatesInstanceTabProvider extends AbstractInstanceTabProvider {
 	@Override
 	String getName() { 'OS Updates' }
 
+	/*
+	 * Morpheus calls show() and renderTemplate() while it builds the instance page, so anything slow here
+	 * delays the whole page. Neither method touches the database: the tab only carries the instance id,
+	 * and the dashboard inside it looks up the instance's servers after the page has loaded.
+	 */
+
 	@Override
 	HTMLResponse renderTemplate(Instance instance) {
-		List<Long> ids = directory.serversForInstance(instance).collect { it.id }
-		ui.renderApp(getRenderer(), 'instance', [serverIds: ids, title: instance.displayName ?: instance.name], true)
+		ui.renderApp(getRenderer(), 'instance', [instanceId: instance.id, title: instance.displayName ?: instance.name], true)
 	}
 
 	@Override
 	Boolean show(Instance instance, User user, Account account) {
-		UiSupport.canRead(user) && !directory.serversForInstance(instance).isEmpty()
+		if(!UiSupport.canRead(user)) {
+			return false
+		}
+		// Use the workloads Morpheus already attached to the instance, if any; never query for them.
+		List servers = (instance?.containers ?: []).collect { it?.server }.findAll { it != null }
+		return servers ? servers.any { ServerDirectory.mayBeEligible(it) } : true
 	}
 }

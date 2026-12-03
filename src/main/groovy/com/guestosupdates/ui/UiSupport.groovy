@@ -56,6 +56,7 @@ class UiSupport {
 			canWrite : canWrite ? 'true' : 'false',
 			serverId : context?.serverId?.toString() ?: '',
 			serverIds: (context?.serverIds ?: []).join(','),
+			instanceId: context?.instanceId?.toString() ?: '',
 			title    : context?.title ?: 'Guest OS Updates',
 			embed    : context?.embed == true,
 			appCss   : resource('ui/gou-app.css'),

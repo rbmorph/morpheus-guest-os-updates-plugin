@@ -254,6 +254,7 @@
 		this.canWrite = root.getAttribute('data-can-write') === 'true';
 		this.serverId = root.getAttribute('data-server-id') || '';
 		this.serverIds = root.getAttribute('data-server-ids') || '';
+		this.instanceId = root.getAttribute('data-instance-id') || '';
 		this.title = root.getAttribute('data-title') || 'Guest OS Updates';
 		this.state = { tab: 'servers', q: '', os: '', group: '', status: '', sort: 'name', dir: 1, selected: {}, history: null, trendDays: 90, trend: null, trendGroup: '', showTables: {} };
 		this.data = null;
@@ -282,10 +283,14 @@
 		}, busy ? 12000 : 60000);
 	};
 
-	App.prototype.load = function (quiet) {
+	App.prototype.load = function (quiet, refresh) {
 		var self = this;
 		var params = {};
-		if (this.mode === 'instance') params.serverIds = this.serverIds || '0';
+		if (refresh) params.refresh = '1';
+		if (this.mode === 'instance') {
+			if (this.instanceId) params.instanceId = this.instanceId;
+			else params.serverIds = this.serverIds || '0';
+		}
 		return this.api.get('/api/summary', params).then(function (data) {
 			self.data = data;
 			self.canWrite = !!data.canWrite;
@@ -342,7 +347,7 @@
 			: 'Checks every ' + (s.scanIntervalHours ? plural(s.scanIntervalHours, 'hour') : '(automatic checks off)') +
 			  ' · compliance counts ' + (s.complianceSecurityOnly ? 'security updates only' : 'all pending updates');
 		var actions = el('div', { class: 'gou-actions' },
-			el('button', { class: 'gou-btn', type: 'button', onclick: function () { self.load().catch(function (e) { toast(e.message, 'bad'); }); } }, '↻ Refresh'));
+			el('button', { class: 'gou-btn', type: 'button', onclick: function () { self.load(false, true).catch(function (e) { toast(e.message, 'bad'); }); } }, '↻ Refresh'));
 		if (this.mode === 'dashboard' && this.canWrite) {
 			actions.appendChild(el('button', { class: 'gou-btn gou-btn-primary', type: 'button', onclick: function () { self.editGroup(null); } }, '+ Update Group'));
 		}

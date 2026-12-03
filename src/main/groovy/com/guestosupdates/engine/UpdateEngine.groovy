@@ -64,6 +64,8 @@ class UpdateEngine {
 
 	void shutdown() {
 		stopping = true
+		servers.close()
+		membership.close()
 		serverPool.shutdownNow()
 		runPool.shutdownNow()
 	}

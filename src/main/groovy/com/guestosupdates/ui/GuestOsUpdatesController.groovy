@@ -14,6 +14,7 @@ import com.guestosupdates.store.UpdateStore
 import com.morpheusdata.core.MorpheusContext
 import com.morpheusdata.core.Plugin
 import com.morpheusdata.model.ComputeServer
+import com.morpheusdata.model.Instance
 import com.morpheusdata.model.Permission
 import com.morpheusdata.model.User
 import com.morpheusdata.views.HTMLResponse
@@ -101,6 +102,7 @@ class GuestOsUpdatesController implements PluginController {
 			title    : 'Guest OS Updates',
 			serverId : mode == 'server' ? ids(params.serverId).find() : null,
 			serverIds: mode == 'instance' ? ids(params.serverIds) : [],
+			instanceId: mode == 'instance' ? ids(params.instanceId).find() : null,
 			embed    : truthy(params.embed)
 		]
 		return ui.renderApp(null, mode, context, UiSupport.canWrite(model.user), true)
@@ -111,9 +113,25 @@ class GuestOsUpdatesController implements PluginController {
 	def summary(ViewModel<Map> model) {
 		guardRead(model) { User user, Map params ->
 			Long accountId = user.account.id
+			if(truthy(params.refresh)) {
+				engine.servers.expire()
+				engine.membership.expire()
+			}
 			List<Long> only = ids(params.serverIds)
 			if(params.serverId) {
 				only << (params.serverId as Long)
+			}
+			Long instanceId = ids(params.instanceId).find()
+			if(instanceId != null) {
+				// Instance tab: resolve the instance's servers here (after the page loaded), never for another tenant.
+				Instance instance = morpheus.services.instance.get(instanceId)
+				if(instance == null || (instance.account?.id != null && instance.account.id != accountId)) {
+					return error(404, 'Instance not found')
+				}
+				only.addAll(engine.servers.serversForInstance(instance).collect { it.id })
+				if(!only) {
+					only << 0L // nothing to show; an empty list would mean "every server"
+				}
 			}
 			Map built = view.build(accountId, only ?: null)
 			List<Map> rows = built.rows as List<Map>
@@ -157,7 +175,7 @@ class GuestOsUpdatesController implements PluginController {
 	def serverDetail(ViewModel<Map> model) {
 		guardRead(model) { User user, Map params ->
 			Long accountId = user.account.id
-			ComputeServer server = engine.servers.getForAccount(params.serverId as Long, accountId)
+			ComputeServer server = engine.servers.findForAccount(params.serverId as Long, accountId)
 			if(server == null) {
 				return error(404, 'Server not found')
 			}
@@ -209,7 +227,8 @@ class GuestOsUpdatesController implements PluginController {
 		guardRead(model) { User user, Map params ->
 			Long accountId = user.account.id
 			List<ComputeServer> servers = engine.servers.list(accountId)
-			Map membership = engine.membership.resolve(accountId, store.listGroups(accountId), servers)
+			// The group editor shows and matches labels, so load them here even if no group uses labels yet.
+			Map membership = engine.membership.resolve(accountId, store.listGroups(accountId), servers, true)
 			Map<Long, Map> groupByServer = membership.byServer as Map<Long, Map>
 			Map via = membership.via as Map
 			List<Map> rows = servers.collect { ComputeServer s ->

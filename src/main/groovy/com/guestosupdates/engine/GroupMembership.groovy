@@ -6,15 +6,13 @@ import com.morpheusdata.model.ComputeServer
 import com.morpheusdata.model.Instance
 import groovy.util.logging.Slf4j
 
-import java.util.concurrent.ConcurrentHashMap
-
 /**
  * Works out which servers belong to which update group.
  *
  * A group can list servers explicitly (serverIds) and/or Morpheus labels (labels + labelMatch).
  * A server matches a group's labels when its instance, or the server itself, carries the labels
  * (labelMatch 'any' = at least one of them, 'all' = every one). Label membership is evaluated each
- * time, so instances labelled later join the group automatically.
+ * time (instance labels are cached for a few minutes), so instances labelled later join the group automatically.
  *
  * A server belongs to at most one group:
  *   1. explicit (manual) membership wins;
@@ -24,11 +22,13 @@ import java.util.concurrent.ConcurrentHashMap
 @Slf4j
 class GroupMembership {
 
-	static final long LABEL_CACHE_MS = 60_000L
 	static final int MAX_LABELS = 20
+	/** Instance labels change rarely: fresh for 5 minutes, then reloaded in the background. */
+	static final long LABELS_FRESH_MS = 5L * 60_000L
+	static final long LABELS_MAX_STALE_MS = 60L * 60_000L
 
 	private final MorpheusContext morpheus
-	private final Map<String, Map> cache = new ConcurrentHashMap<>()
+	private final RefreshingCache<Map<Long, List<String>>> instanceCache = new RefreshingCache<>('instance labels', LABELS_FRESH_MS, LABELS_MAX_STALE_MS)
 
 	GroupMembership(MorpheusContext morpheus) {
 		this.morpheus = morpheus
@@ -40,20 +40,37 @@ class GroupMembership {
 	 * @param accountId tenant, or null when resolving every tenant at once (scheduler)
 	 * @param groups raw group docs
 	 * @param servers eligible servers (of the tenant, or of every tenant when accountId is null)
+	 * @param wantLabels load instance labels even if no group uses labels (group editor)
 	 * @return see {@link #resolveWith}, plus labelsByServer (display names) and knownLabels
 	 */
-	Map resolve(Long accountId, List<Map> groups, List<ComputeServer> servers) {
-		boolean anyLabels = groups.any { labelsOf(it) }
-		Map index = anyLabels || accountId != null ? labelIndex(accountId) : [byServer: [:], names: [:]]
-		Map<Long, Set<String>> byServer = index.byServer as Map<Long, Set<String>>
+	Map resolve(Long accountId, List<Map> groups, List<ComputeServer> servers, boolean wantLabels = false) {
+		boolean needed = wantLabels || groups.any { labelsOf(it) }
+		// Instance labels cost a Morpheus lookup, so only load them when something uses labels;
+		// otherwise reuse whatever is already cached (for showing labels in the server list).
+		Map<Long, List<String>> instanceLabels = needed ? instanceLabelsFor(accountId) :
+			(instanceCache.peek(cacheKey(accountId)) ?: [:]) as Map<Long, List<String>>
+
+		Map<Long, Set<String>> byServer = [:]
+		Map<String, String> names = [:]
+		servers.each { ComputeServer s ->
+			List<String> raw = (splitLabels(s.labels) + splitLabels(s.tags) + (instanceLabels[s.id] ?: [])) as List<String>
+			Set<String> set = new LinkedHashSet<String>()
+			raw.each { String l ->
+				String n = norm(l)
+				if(n) {
+					set << n
+					names.putIfAbsent(n, l.trim())
+				}
+			}
+			byServer[s.id] = set
+		}
 		Map<Long, Long> accountOf = servers.collectEntries { [(it.id): it.account?.id] }
 		Map out = resolveWith(groups, servers.collect { it.id }, byServer, accountOf)
-		Map<String, String> names = index.names as Map<String, String>
 		out.labelsByServer = servers.collectEntries { ComputeServer s ->
 			[(s.id): (byServer[s.id] ?: [] as Set).collect { names[it] ?: it }.sort { it.toLowerCase() }]
 		}
 		Set<String> present = [] as Set
-		servers.each { present.addAll(byServer[it.id] ?: []) }
+		byServer.values().each { present.addAll(it) }
 		out.knownLabels = present.collect { names[it] ?: it }.sort { it.toLowerCase() }
 		return out
 	}
@@ -175,57 +192,26 @@ class GroupMembership {
 		}
 	}
 
-	/**
-	 * serverId -> normalised labels, from the server's own labels and from its instances' labels.
-	 * Cached briefly per tenant because the dashboard and the scheduler ask often.
-	 */
-	Map labelIndex(Long accountId) {
-		String key = accountId == null ? 'all' : accountId.toString()
-		Map hit = cache[key]
-		long now = System.currentTimeMillis()
-		if(hit != null && now - (hit.at as long) < LABEL_CACHE_MS) {
-			return hit.index as Map
-		}
-		Map index = buildIndex(accountId)
-		cache[key] = [at: now, index: index]
-		return index
+	private static String cacheKey(Long accountId) {
+		accountId == null ? 'all' : accountId.toString()
 	}
 
-	void invalidate() {
-		cache.clear()
+	/** serverId -> labels of the instances running on it (cached; see {@link RefreshingCache}). */
+	Map<Long, List<String>> instanceLabelsFor(Long accountId) {
+		instanceCache.get(cacheKey(accountId)) { loadInstanceLabels(accountId) }
 	}
 
-	private Map buildIndex(Long accountId) {
-		Map<Long, Set<String>> byServer = [:]
-		Map<String, String> names = [:]
-		Closure add = { Long serverId, Collection<String> labels ->
-			if(serverId == null || !labels) {
-				return
-			}
-			Set<String> set = byServer.computeIfAbsent(serverId) { new LinkedHashSet<String>() }
-			labels.each { String l ->
-				String n = norm(l)
-				if(n) {
-					set << n
-					names.putIfAbsent(n, l.trim())
-				}
-			}
-		}
+	/** Re-read labels from Morpheus in the background on the next request (Refresh button). */
+	void expire() {
+		instanceCache.expire()
+	}
 
-		// Labels on the servers themselves.
-		try {
-			DataQuery q = new DataQuery().withFilter('managed', true)
-			if(accountId != null) {
-				q = q.withFilter('account.id', accountId)
-			}
-			morpheus.services.computeServer.list(q).each { ComputeServer s ->
-				add(s.id, (splitLabels(s.labels) + splitLabels(s.tags)) as List<String>)
-			}
-		} catch(Throwable t) {
-			log.warn("Guest OS Updates: unable to read server labels: ${t.message}")
-		}
+	void close() {
+		instanceCache.close()
+	}
 
-		// Labels on instances, applied to the servers the instance runs on.
+	private Map<Long, List<String>> loadInstanceLabels(Long accountId) {
+		Map<Long, List<String>> byServer = [:]
 		try {
 			DataQuery q = new DataQuery()
 			if(accountId != null) {
@@ -254,12 +240,14 @@ class GroupMembership {
 				}
 			}
 			labelsByInstance.each { Long iid, List<String> labels ->
-				(serversByInstance[iid] ?: []).unique().each { Long sid -> add(sid, labels) }
+				(serversByInstance[iid] ?: []).unique().each { Long sid ->
+					byServer.computeIfAbsent(sid) { [] }.addAll(labels)
+				}
 			}
 		} catch(Throwable t) {
 			log.warn("Guest OS Updates: unable to read instance labels: ${t.message}")
 		}
-		[byServer: byServer, names: names]
+		return byServer
 	}
 
 	/** Instance labels: the "labels" property on newer plugin APIs, else the comma-separated tags field. */
